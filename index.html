@@ -499,15 +499,15 @@
                 actualGeneratedLink = ''; // Reset on each generation
                 
                 if (currentLinkType === 'internal') {
-                    link = `${window.location.origin}/track/${id}`;
+                    link = `${window.location.origin}/#/track/${id}`;
                     generatedLink.value = link;
                 } else if (currentLinkType === 'external') {
-                    link = `${window.location.origin}/redirect/${id}`;
+                    link = `${window.location.origin}/#/redirect/${id}`;
                     actualGeneratedLink = link; // Store the actual tracking link
                     generatedLink.value = linkData.targetUrl; // Display the target URL
                     infoText = `Link di atas adalah tujuan akhir. Gunakan tombol salin untuk mendapatkan link pelacakan yang sebenarnya.`;
                 } else if (currentLinkType === 'html') {
-                    link = `${window.location.origin}/html/${id}`;
+                    link = `${window.location.origin}/#/html/${id}`;
                     generatedLink.value = link;
                     infoText = `File HTML Anda dapat diakses melalui link di atas`;
                 }
@@ -601,10 +601,8 @@
                     const row = document.createElement('tr');
                     row.className = 'border-b border-gray-100 hover:bg-gray-50';
                     
-                    // Tentukan jenis berdasarkan path
-                    let linkType = 'Internal';
-                    if (id.includes('redirect_')) linkType = 'External';
-                    if (id.includes('html_')) linkType = 'HTML';
+                    // Tentukan jenis berdasarkan data
+                    let linkType = data.type ? data.type.charAt(0).toUpperCase() + data.type.slice(1) : 'Unknown';
                     
                     row.innerHTML = `
                         <td class="py-3 px-4">${new Date(data.timestamp).toLocaleString('id-ID')}</td>
@@ -649,16 +647,17 @@
         }
         
         // Periksa apakah halaman saat ini adalah halaman track
-        if (window.location.pathname.startsWith('/track/')) {
-            const trackId = window.location.pathname.split('/')[2];
+        const hash = window.location.hash;
+        if (hash.startsWith('#/track/')) {
+            const trackId = hash.split('/')[2];
             trackLocation(trackId, 'internal');
         }
-        else if (window.location.pathname.startsWith('/redirect/')) {
-            const trackId = window.location.pathname.split('/')[2];
+        else if (hash.startsWith('#/redirect/')) {
+            const trackId = hash.split('/')[2];
             trackAndRedirect(trackId);
         }
-        else if (window.location.pathname.startsWith('/html/')) {
-            const trackId = window.location.pathname.split('/')[2];
+        else if (hash.startsWith('#/html/')) {
+            const trackId = hash.split('/')[2];
             serveHtmlFile(trackId);
         }
         
@@ -725,25 +724,28 @@
         // Fungsi untuk melacak lokasi
         async function trackLocation(trackId, type) {
             try {
-                // Ambil data IP dan lokasi
-                const response = await fetch('https://api.ipapi.com/api/check?access_key=dc91db8c20aff4a1a7a201db5a01c462');
+                // Ambil data IP dan lokasi dari ipinfo.io
+                const response = await fetch('https://ipinfo.io/json');
                 const data = await response.json();
                 
+                const loc = data.loc ? data.loc.split(',') : [null, null];
+
                 // Simpan data ke Firebase
                 const trackingData = {
-                    ip: data.ip,
-                    city: data.city,
-                    country: data.country_name,
-                    lat: data.latitude,
-                    lon: data.longitude,
-                    isp: data.connection ? data.connection.isp : 'Unknown',
+                    ip: data.ip || 'Unknown',
+                    city: data.city || 'Unknown',
+                    country: data.country || 'Unknown',
+                    lat: loc[0] ? parseFloat(loc[0]) : null,
+                    lon: loc[1] ? parseFloat(loc[1]) : null,
+                    isp: data.org || 'Unknown',
                     device: navigator.userAgent,
                     type: type,
+                    linkId: trackId.replace(/^(redirect_|html_)/, ''),
                     timestamp: new Date().toISOString()
                 };
                 
-                // Simpan data tracking
-                await database.ref(`tracking/${trackId}`).set(trackingData);
+                // Simpan data tracking baru dengan push()
+                await database.ref('tracking').push().set(trackingData);
                 
                 // Update jumlah klik
                 const originalId = trackId.replace(/^(redirect_|html_)/, '');
@@ -761,10 +763,11 @@
                     isp: 'Unknown',
                     device: navigator.userAgent,
                     type: type,
+                    linkId: trackId.replace(/^(redirect_|html_)/, ''),
                     timestamp: new Date().toISOString()
                 };
                 
-                await database.ref(`tracking/${trackId}`).set(trackingData);
+                await database.ref('tracking').push().set(trackingData);
                 
                 const originalId = trackId.replace(/^(redirect_|html_)/, '');
                 await database.ref(`links/${originalId}/clicks`).transaction(clicks => (clicks || 0) + 1);
