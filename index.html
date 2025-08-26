@@ -324,7 +324,6 @@
         let map = null;
         let markers = [];
         let currentLinkType = 'internal'; // 'internal', 'external', 'html'
-        let actualGeneratedLink = '';
         
         // Fungsi untuk generate ID unik
         function generateId() {
@@ -503,9 +502,8 @@
                     generatedLink.value = link;
                 } else if (currentLinkType === 'external') {
                     link = `${window.location.origin}/#/redirect/${id}`;
-                    actualGeneratedLink = link; // Store the actual tracking link
-                    generatedLink.value = linkData.targetUrl; // Display the target URL
-                    infoText = `Link di atas adalah tujuan akhir. Gunakan tombol salin untuk mendapatkan link pelacakan yang sebenarnya.`;
+                    generatedLink.value = link;
+                    infoText = `Bagikan link di atas. Saat dibuka, pengunjung akan dialihkan ke ${linkData.targetUrl} dan lokasinya akan dilacak.`;
                 } else if (currentLinkType === 'html') {
                     link = `${window.location.origin}/#/html/${id}`;
                     generatedLink.value = link;
@@ -536,7 +534,7 @@
         
         // Fungsi untuk menyalin link
         copyBtn.addEventListener('click', () => {
-            const textToCopy = actualGeneratedLink || generatedLink.value;
+            const textToCopy = generatedLink.value;
 
             const tempInput = document.createElement('textarea');
             tempInput.style.position = 'absolute';
@@ -661,23 +659,33 @@
             serveHtmlFile(trackId);
         }
         
+        function showNotFoundError() {
+            document.body.innerHTML = `
+                <div class="bg-gray-100 min-h-screen flex items-center justify-center">
+                    <div class="bg-white p-8 rounded-lg shadow-md text-center max-w-md w-full">
+                        <h1 class="text-4xl font-bold text-red-600 mb-4">404</h1>
+                        <h2 class="text-2xl font-semibold text-gray-800 mb-2">Link Tidak Ditemukan</h2>
+                        <p class="text-gray-600">Maaf, link yang Anda cari tidak ada atau mungkin telah dihapus.</p>
+                        <a href="/" class="mt-6 inline-block bg-blue-600 text-white font-bold py-2 px-4 rounded hover:bg-blue-700 transition">
+                            Kembali ke Halaman Utama
+                        </a>
+                    </div>
+                </div>
+            `;
+        }
+
         // Fungsi untuk melacak lokasi dan redirect
         async function trackAndRedirect(trackId) {
             try {
                 // Ambil data URL tujuan dari Firebase
                 const snapshot = await database.ref(`links/${trackId}`).once('value');
                 
-                if (!snapshot.exists()) {
-                    window.location.href = '/404.html';
+                if (!snapshot.exists() || snapshot.val().type !== 'external') {
+                    showNotFoundError();
                     return;
                 }
                 
                 const linkData = snapshot.val();
-                
-                if (linkData.type !== 'external') {
-                    window.location.href = '/404.html';
-                    return;
-                }
                 
                 // Lacak lokasi
                 await trackLocation(`redirect_${trackId}`, 'external');
@@ -687,7 +695,7 @@
                 
             } catch (error) {
                 console.error('Error in trackAndRedirect:', error);
-                window.location.href = '/404.html';
+                showNotFoundError();
             }
         }
         
@@ -700,24 +708,19 @@
                 // Ambil data file dari Firebase
                 const snapshot = await database.ref(`links/${trackId}`).once('value');
                 
-                if (!snapshot.exists()) {
-                    window.location.href = '/404.html';
+                if (!snapshot.exists() || snapshot.val().type !== 'html') {
+                    showNotFoundError();
                     return;
                 }
                 
                 const linkData = snapshot.val();
-                
-                if (linkData.type !== 'html') {
-                    window.location.href = '/404.html';
-                    return;
-                }
                 
                 // Redirect ke file HTML yang disimpan
                 window.location.href = linkData.fileUrl;
                 
             } catch (error) {
                 console.error('Error in serveHtmlFile:', error);
-                window.location.href = '/404.html';
+                showNotFoundError();
             }
         }
         
