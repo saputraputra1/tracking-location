@@ -324,6 +324,7 @@
         let map = null;
         let markers = [];
         let currentLinkType = 'internal'; // 'internal', 'external', 'html'
+        let actualGeneratedLink = '';
         
         // Fungsi untuk generate ID unik
         function generateId() {
@@ -495,18 +496,21 @@
                 
                 // Tampilkan link yang dihasilkan
                 let link, infoText = '';
+                actualGeneratedLink = ''; // Reset on each generation
                 
                 if (currentLinkType === 'internal') {
                     link = `${window.location.origin}/track/${id}`;
+                    generatedLink.value = link;
                 } else if (currentLinkType === 'external') {
                     link = `${window.location.origin}/redirect/${id}`;
-                    infoText = `Link ini akan mengarahkan ke: ${linkData.targetUrl}`;
+                    actualGeneratedLink = link; // Store the actual tracking link
+                    generatedLink.value = linkData.targetUrl; // Display the target URL
+                    infoText = `Link di atas adalah tujuan akhir. Gunakan tombol salin untuk mendapatkan link pelacakan yang sebenarnya.`;
                 } else if (currentLinkType === 'html') {
                     link = `${window.location.origin}/html/${id}`;
+                    generatedLink.value = link;
                     infoText = `File HTML Anda dapat diakses melalui link di atas`;
                 }
-                
-                generatedLink.value = link;
                 
                 if (infoText) {
                     additionalInfo.textContent = infoText;
@@ -532,8 +536,17 @@
         
         // Fungsi untuk menyalin link
         copyBtn.addEventListener('click', () => {
-            generatedLink.select();
+            const textToCopy = actualGeneratedLink || generatedLink.value;
+
+            const tempInput = document.createElement('textarea');
+            tempInput.style.position = 'absolute';
+            tempInput.style.left = '-9999px';
+            tempInput.value = textToCopy;
+            document.body.appendChild(tempInput);
+            tempInput.select();
             document.execCommand('copy');
+            document.body.removeChild(tempInput);
+
             showToast('Link berhasil disalin!');
         });
         
