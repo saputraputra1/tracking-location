@@ -1,0 +1,770 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>LokasiTracker - Lacak Lokasi dengan Link</title>
+    <link href="https://cdn.jsdelivr.net/npm/tailwindcss@2.2.19/dist/tailwind.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.7.1/dist/leaflet.css" />
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <script src="https://unpkg.com/leaflet@1.7.1/dist/leaflet.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-database-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-storage-compat.js"></script>
+    <style>
+        .loader {
+            border-top-color: #3498db;
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+        .fade-in {
+            animation: fadeIn 0.5s;
+        }
+        @keyframes fadeIn {
+            from { opacity: 0; }
+            to { opacity: 1; }
+        }
+        #map {
+            height: 400px;
+            border-radius: 0.5rem;
+        }
+        .tab-button {
+            transition: all 0.3s;
+        }
+        .tab-button.active {
+            background-color: #3b82f6;
+            color: white;
+        }
+    </style>
+</head>
+<body class="bg-gray-100 min-h-screen">
+    <!-- Navigation -->
+    <nav class="bg-blue-600 text-white p-4 shadow-md">
+        <div class="container mx-auto flex justify-between items-center">
+            <h1 class="text-2xl font-bold"><i class="fas fa-location-arrow mr-2"></i>LokasiTracker</h1>
+            <div>
+                <a href="#" id="navHome" class="mx-2 px-3 py-2 rounded hover:bg-blue-700 transition">Buat Link</a>
+                <a href="#" id="navDashboard" class="mx-2 px-3 py-2 rounded hover:bg-blue-700 transition">Dashboard</a>
+            </div>
+        </div>
+    </nav>
+
+    <!-- Main Content -->
+    <div class="container mx-auto p-4">
+        <!-- Home Page (Create Link) -->
+        <div id="homePage" class="fade-in">
+            <div class="bg-white rounded-lg shadow-md p-6 max-w-2xl mx-auto mt-8">
+                <h2 class="text-2xl font-bold text-gray-800 mb-6 text-center">Buat Link Pelacakan Lokasi</h2>
+                
+                <!-- Tabs untuk memilih jenis link -->
+                <div class="flex mb-6 bg-gray-100 rounded-lg p-1">
+                    <button id="tabInternal" class="tab-button flex-1 py-2 px-4 rounded-lg active" data-type="internal">
+                        Domain Sendiri
+                    </button>
+                    <button id="tabExternal" class="tab-button flex-1 py-2 px-4 rounded-lg" data-type="external">
+                        Link Eksternal
+                    </button>
+                    <button id="tabHtml" class="tab-button flex-1 py-2 px-4 rounded-lg" data-type="html">
+                        File HTML
+                    </button>
+                </div>
+                
+                <!-- Form untuk Domain Sendiri -->
+                <div id="formInternal" class="link-form">
+                    <div class="mb-6">
+                        <label class="block text-gray-700 text-sm font-bold mb-2" for="customId">
+                            ID Kustom (opsional)
+                        </label>
+                        <div class="flex">
+                            <span class="inline-flex items-center px-3 border border-r-0 border-gray-300 bg-gray-50 text-gray-500 rounded-l">
+                                https://domain.com/track/
+                            </span>
+                            <input class="flex-1 appearance-none border border-gray-300 rounded-r py-2 px-4 focus:outline-none focus:ring-2 focus:ring-blue-500" 
+                                   id="customId" type="text" placeholder="kosongkan untuk generate otomatis">
+                        </div>
+                    </div>
+                </div>
+                
+                <!-- Form untuk Link Eksternal -->
+                <div id="formExternal" class="link-form hidden">
+                    <div class="mb-6">
+                        <label class="block text-gray-700 text-sm font-bold mb-2" for="externalUrl">
+                            URL Tujuan
+                        </label>
+                        <input class="w-full appearance-none border border-gray-300 rounded py-2 px-4 focus:outline-none focus:ring-2 focus:ring-blue-500" 
+                               id="externalUrl" type="url" placeholder="https://example.com" required>
+                    </div>
+                    <div class="mb-6">
+                        <label class="block text-gray-700 text-sm font-bold mb-2" for="externalId">
+                            ID Kustom (opsional)
+                        </label>
+                        <div class="flex">
+                            <span class="inline-flex items-center px-3 border border-r-0 border-gray-300 bg-gray-50 text-gray-500 rounded-l">
+                                https://domain.com/redirect/
+                            </span>
+                            <input class="flex-1 appearance-none border border-gray-300 rounded-r py-2 px-4 focus:outline-none focus:ring-2 focus:ring-blue-500" 
+                                   id="externalId" type="text" placeholder="kosongkan untuk generate otomatis">
+                        </div>
+                    </div>
+                </div>
+                
+                <!-- Form untuk File HTML -->
+                <div id="formHtml" class="link-form hidden">
+                    <div class="mb-6">
+                        <label class="block text-gray-700 text-sm font-bold mb-2" for="htmlFile">
+                            Upload File HTML
+                        </label>
+                        <div class="flex items-center justify-center w-full">
+                            <label for="htmlFile" class="flex flex-col items-center justify-center w-full h-32 border-2 border-gray-300 border-dashed rounded-lg cursor-pointer bg-gray-50 hover:bg-gray-100">
+                                <div class="flex flex-col items-center justify-center pt-5 pb-6">
+                                    <i class="fas fa-cloud-upload-alt text-3xl text-gray-400 mb-2"></i>
+                                    <p class="mb-2 text-sm text-gray-500"><span class="font-semibold">Klik untuk upload</span> atau drag and drop</p>
+                                    <p class="text-xs text-gray-500">HTML File (MAX. 5MB)</p>
+                                </div>
+                                <input id="htmlFile" type="file" class="hidden" accept=".html" />
+                            </label>
+                        </div>
+                        <div id="fileName" class="text-sm text-gray-500 mt-2 hidden"></div>
+                    </div>
+                    <div class="mb-6">
+                        <label class="block text-gray-700 text-sm font-bold mb-2" for="htmlId">
+                            ID Kustom (opsional)
+                        </label>
+                        <div class="flex">
+                            <span class="inline-flex items-center px-3 border border-r-0 border-gray-300 bg-gray-50 text-gray-500 rounded-l">
+                                https://domain.com/html/
+                            </span>
+                            <input class="flex-1 appearance-none border border-gray-300 rounded-r py-2 px-4 focus:outline-none focus:ring-2 focus:ring-blue-500" 
+                                   id="htmlId" type="text" placeholder="kosongkan untuk generate otomatis">
+                        </div>
+                    </div>
+                </div>
+                
+                <div class="flex justify-center mt-8">
+                    <button id="generateBtn" class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 px-6 rounded-lg flex items-center transition duration-300">
+                        <i class="fas fa-link mr-2"></i> Generate Tracking Link
+                    </button>
+                </div>
+                
+                <div id="loadingSection" class="hidden mt-8 text-center">
+                    <div class="loader ease-linear rounded-full border-4 border-t-4 border-gray-200 h-12 w-12 mx-auto"></div>
+                    <p class="mt-3 text-gray-600" id="loadingText">Membuat link tracking...</p>
+                </div>
+                
+                <div id="resultSection" class="hidden mt-8 p-4 bg-blue-50 rounded-lg">
+                    <h3 class="text-lg font-semibold text-blue-800 mb-2">Link Tracking Berhasil Dibuat!</h3>
+                    <div class="flex items-center">
+                        <input id="generatedLink" type="text" readonly class="flex-1 py-2 px-4 border border-gray-300 rounded-l focus:outline-none">
+                        <button id="copyBtn" class="bg-blue-600 text-white py-2 px-4 rounded-r hover:bg-blue-700 transition">
+                            <i class="fas fa-copy"></i>
+                        </button>
+                    </div>
+                    <p class="mt-3 text-sm text-gray-600">
+                        <i class="fas fa-info-circle mr-1"></i> 
+                        Salin dan bagikan link ini. Saat dibuka, sistem akan otomatis melacak lokasi pengunjung.
+                    </p>
+                    <div id="additionalInfo" class="mt-3 text-sm text-gray-600 hidden"></div>
+                </div>
+            </div>
+            
+            <div class="bg-white rounded-lg shadow-md p-6 max-w-4xl mx-auto mt-8">
+                <h2 class="text-xl font-bold text-gray-800 mb-4">Cara Kerja</h2>
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    <div class="text-center p-4 border rounded-lg">
+                        <div class="text-blue-600 text-3xl mb-3"><i class="fas fa-link"></i></div>
+                        <h3 class="font-semibold mb-2">1. Buat Link</h3>
+                        <p class="text-gray-600 text-sm">Generate link tracking unik untuk dibagikan</p>
+                    </div>
+                    <div class="text-center p-4 border rounded-lg">
+                        <div class="text-blue-600 text-3xl mb-3"><i class="fas fa-map-marker-alt"></i></div>
+                        <h3 class="font-semibold mb-2">2. Lacak Lokasi</h3>
+                        <p class="text-gray-600 text-sm">Saat link dibuka, lokasi pengunjung terdeteksi otomatis</p>
+                    </div>
+                    <div class="text-center p-4 border rounded-lg">
+                        <div class="text-blue-600 text-3xl mb-3"><i class="fas fa-chart-bar"></i></div>
+                        <h3 class="font-semibold mb-2">3. Pantau Data</h3>
+                        <p class="text-gray-600 text-sm">Lihat hasil pelacakan di dashboard dengan peta interaktif</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Dashboard Page -->
+        <div id="dashboardPage" class="hidden fade-in">
+            <div class="bg-white rounded-lg shadow-md p-6 mt-8">
+                <h2 class="text-2xl font-bold text-gray-800 mb-6">Dashboard Pelacakan</h2>
+                
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
+                    <div class="bg-blue-50 p-4 rounded-lg border border-blue-100">
+                        <div class="flex items-center">
+                            <div class="rounded-full bg-blue-100 p-3 mr-4">
+                                <i class="fas fa-link text-blue-600 text-xl"></i>
+                            </div>
+                            <div>
+                                <p class="text-sm text-gray-600">Total Link</p>
+                                <h3 id="totalLinks" class="text-2xl font-bold">0</h3>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="bg-green-50 p-4 rounded-lg border border-green-100">
+                        <div class="flex items-center">
+                            <div class="rounded-full bg-green-100 p-3 mr-4">
+                                <i class="fas fa-mouse-pointer text-green-600 text-xl"></i>
+                            </div>
+                            <div>
+                                <p class="text-sm text-gray-600">Total Klik</p>
+                                <h3 id="totalClicks" class="text-2xl font-bold">0</h3>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="bg-purple-50 p-4 rounded-lg border border-purple-100">
+                        <div class="flex items-center">
+                            <div class="rounded-full bg-purple-100 p-3 mr-4">
+                                <i class="fas fa-globe-americas text-purple-600 text-xl"></i>
+                            </div>
+                            <div>
+                                <p class="text-sm text-gray-600">Lokasi Unik</p>
+                                <h3 id="uniqueLocations" class="text-2xl font-bold">0</h3>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                
+                <div class="mb-8">
+                    <h3 class="text-xl font-semibold text-gray-800 mb-4">Peta Lokasi</h3>
+                    <div id="map"></div>
+                </div>
+                
+                <div>
+                    <h3 class="text-xl font-semibold text-gray-800 mb-4">Data Tracking</h3>
+                    <div class="overflow-x-auto">
+                        <table class="min-w-full bg-white">
+                            <thead class="bg-gray-100 text-gray-700">
+                                <tr>
+                                    <th class="py-3 px-4 text-left">Waktu</th>
+                                    <th class="py-3 px-4 text-left">IP Address</th>
+                                    <th class="py-3 px-4 text-left">Lokasi</th>
+                                    <th class="py-3 px-4 text-left">ISP</th>
+                                    <th class="py-3 px-4 text-left">Device</th>
+                                    <th class="py-3 px-4 text-left">Jenis</th>
+                                </tr>
+                            </thead>
+                            <tbody id="trackingTableBody" class="text-gray-600">
+                                <!-- Data akan diisi oleh JavaScript -->
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Notification Toast -->
+    <div id="toast" class="hidden fixed bottom-4 right-4 bg-green-600 text-white px-4 py-3 rounded-lg shadow-lg">
+        <div class="flex items-center">
+            <i class="fas fa-check-circle mr-2"></i>
+            <span id="toastMessage"></span>
+        </div>
+    </div>
+
+    <script>
+        // Konfigurasi Firebase (ganti dengan konfigurasi Anda)
+        const firebaseConfig = {
+           apiKey: "AIzaSyAQVIvZvxmYdcriHR8j0ormGzNRjGD0_no",
+           authDomain: "online--suit.firebaseapp.com",
+          databaseURL: "https://online--suit-default-rtdb.firebaseio.com",
+          projectId: "online--suit",
+          storageBucket: "online--suit.firebasestorage.app",
+           messagingSenderId: "463840835705",
+          appId: "1:463840835705:web:f490fd49851c0afb8dfca8"
+        };
+        
+        // Inisialisasi Firebase
+        firebase.initializeApp(firebaseConfig);
+        const database = firebase.database();
+        const storage = firebase.storage();
+        
+        // Elemen DOM
+        const homePage = document.getElementById('homePage');
+        const dashboardPage = document.getElementById('dashboardPage');
+        const navHome = document.getElementById('navHome');
+        const navDashboard = document.getElementById('navDashboard');
+        const generateBtn = document.getElementById('generateBtn');
+        const customId = document.getElementById('customId');
+        const externalUrl = document.getElementById('externalUrl');
+        const externalId = document.getElementById('externalId');
+        const htmlFile = document.getElementById('htmlFile');
+        const htmlId = document.getElementById('htmlId');
+        const fileName = document.getElementById('fileName');
+        const loadingSection = document.getElementById('loadingSection');
+        const loadingText = document.getElementById('loadingText');
+        const resultSection = document.getElementById('resultSection');
+        const generatedLink = document.getElementById('generatedLink');
+        const additionalInfo = document.getElementById('additionalInfo');
+        const copyBtn = document.getElementById('copyBtn');
+        const trackingTableBody = document.getElementById('trackingTableBody');
+        const totalLinks = document.getElementById('totalLinks');
+        const totalClicks = document.getElementById('totalClicks');
+        const uniqueLocations = document.getElementById('uniqueLocations');
+        const toast = document.getElementById('toast');
+        const toastMessage = document.getElementById('toastMessage');
+        
+        // Tab elements
+        const tabInternal = document.getElementById('tabInternal');
+        const tabExternal = document.getElementById('tabExternal');
+        const tabHtml = document.getElementById('tabHtml');
+        const formInternal = document.getElementById('formInternal');
+        const formExternal = document.getElementById('formExternal');
+        const formHtml = document.getElementById('formHtml');
+        
+        // Inisialisasi peta
+        let map = null;
+        let markers = [];
+        let currentLinkType = 'internal'; // 'internal', 'external', 'html'
+        
+        // Fungsi untuk generate ID unik
+        function generateId() {
+            return Math.random().toString(36).substring(2, 10) + Math.random().toString(36).substring(2, 10);
+        }
+        
+        // Fungsi untuk menampilkan notifikasi
+        function showToast(message, isSuccess = true) {
+            toast.className = isSuccess ? 'fixed bottom-4 right-4 bg-green-600 text-white px-4 py-3 rounded-lg shadow-lg flex items-center' : 
+                                         'fixed bottom-4 right-4 bg-red-600 text-white px-4 py-3 rounded-lg shadow-lg flex items-center';
+            toastMessage.textContent = message;
+            toast.classList.remove('hidden');
+            
+            setTimeout(() => {
+                toast.classList.add('hidden');
+            }, 3000);
+        }
+        
+        // Fungsi untuk mengubah tab aktif
+        function setActiveTab(tabElement, tabType) {
+            // Reset semua tab
+            [tabInternal, tabExternal, tabHtml].forEach(tab => {
+                tab.classList.remove('active');
+            });
+            
+            // Sembunyikan semua form
+            [formInternal, formExternal, formHtml].forEach(form => {
+                form.classList.add('hidden');
+            });
+            
+            // Aktifkan tab yang dipilih
+            tabElement.classList.add('active');
+            currentLinkType = tabType;
+            
+            // Tampilkan form yang sesuai
+            if (tabType === 'internal') {
+                formInternal.classList.remove('hidden');
+            } else if (tabType === 'external') {
+                formExternal.classList.remove('hidden');
+            } else if (tabType === 'html') {
+                formHtml.classList.remove('hidden');
+            }
+        }
+        
+        // Event listener untuk tab
+        tabInternal.addEventListener('click', () => setActiveTab(tabInternal, 'internal'));
+        tabExternal.addEventListener('click', () => setActiveTab(tabExternal, 'external'));
+        tabHtml.addEventListener('click', () => setActiveTab(tabHtml, 'html'));
+        
+        // Event listener untuk file upload
+        htmlFile.addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (file) {
+                if (file.type !== 'text/html') {
+                    showToast('Hanya file HTML yang diperbolehkan', false);
+                    e.target.value = '';
+                    return;
+                }
+                
+                if (file.size > 5 * 1024 * 1024) { // 5MB
+                    showToast('Ukuran file terlalu besar. Maksimal 5MB', false);
+                    e.target.value = '';
+                    return;
+                }
+                
+                fileName.textContent = file.name;
+                fileName.classList.remove('hidden');
+            }
+        });
+        
+        // Fungsi untuk membuat link tracking
+        generateBtn.addEventListener('click', async () => {
+            let id, linkData;
+            
+            // Validasi berdasarkan jenis link
+            if (currentLinkType === 'internal') {
+                id = customId.value.trim() || generateId();
+                
+                // Validasi ID
+                if (!/^[a-zA-Z0-9_-]+$/.test(id)) {
+                    showToast('ID hanya boleh berisi huruf, angka, underscore (_), dan dash (-)', false);
+                    return;
+                }
+                
+                linkData = {
+                    type: 'internal',
+                    createdAt: new Date().toISOString(),
+                    clicks: 0
+                };
+            } 
+            else if (currentLinkType === 'external') {
+                const url = externalUrl.value.trim();
+                if (!url) {
+                    showToast('URL tujuan harus diisi', false);
+                    return;
+                }
+                
+                // Validasi URL
+                try {
+                    new URL(url);
+                } catch (e) {
+                    showToast('URL tidak valid', false);
+                    return;
+                }
+                
+                id = externalId.value.trim() || generateId();
+                
+                // Validasi ID
+                if (!/^[a-zA-Z0-9_-]+$/.test(id)) {
+                    showToast('ID hanya boleh berisi huruf, angka, underscore (_), dan dash (-)', false);
+                    return;
+                }
+                
+                linkData = {
+                    type: 'external',
+                    targetUrl: url,
+                    createdAt: new Date().toISOString(),
+                    clicks: 0
+                };
+            } 
+            else if (currentLinkType === 'html') {
+                const file = htmlFile.files[0];
+                if (!file) {
+                    showToast('Pilih file HTML terlebih dahulu', false);
+                    return;
+                }
+                
+                id = htmlId.value.trim() || generateId();
+                
+                // Validasi ID
+                if (!/^[a-zA-Z0-9_-]+$/.test(id)) {
+                    showToast('ID hanya boleh berisi huruf, angka, underscore (_), dan dash (-)', false);
+                    return;
+                }
+                
+                linkData = {
+                    type: 'html',
+                    fileName: file.name,
+                    createdAt: new Date().toISOString(),
+                    clicks: 0
+                };
+            }
+            
+            loadingSection.classList.remove('hidden');
+            generateBtn.disabled = true;
+            
+            try {
+                // Cek apakah ID sudah ada di database
+                const snapshot = await database.ref(`links/${id}`).once('value');
+                
+                if (snapshot.exists()) {
+                    showToast('ID sudah digunakan, silakan gunakan ID lain', false);
+                    loadingSection.classList.add('hidden');
+                    generateBtn.disabled = false;
+                    return;
+                }
+                
+                // Jika jenis HTML, upload file terlebih dahulu
+                if (currentLinkType === 'html') {
+                    loadingText.textContent = 'Mengupload file HTML...';
+                    const fileRef = storage.ref().child(`html/${id}.html`);
+                    await fileRef.put(htmlFile.files[0]);
+                    const downloadUrl = await fileRef.getDownloadURL();
+                    linkData.fileUrl = downloadUrl;
+                }
+                
+                // Simpan data link baru
+                await database.ref(`links/${id}`).set(linkData);
+                
+                // Tampilkan link yang dihasilkan
+                let link, infoText = '';
+                
+                if (currentLinkType === 'internal') {
+                    link = `${window.location.origin}/track/${id}`;
+                } else if (currentLinkType === 'external') {
+                    link = `${window.location.origin}/redirect/${id}`;
+                    infoText = `Link ini akan mengarahkan ke: ${linkData.targetUrl}`;
+                } else if (currentLinkType === 'html') {
+                    link = `${window.location.origin}/html/${id}`;
+                    infoText = `File HTML Anda dapat diakses melalui link di atas`;
+                }
+                
+                generatedLink.value = link;
+                
+                if (infoText) {
+                    additionalInfo.textContent = infoText;
+                    additionalInfo.classList.remove('hidden');
+                } else {
+                    additionalInfo.classList.add('hidden');
+                }
+                
+                loadingSection.classList.add('hidden');
+                resultSection.classList.remove('hidden');
+                
+                showToast('Link tracking berhasil dibuat!');
+                
+            } catch (error) {
+                console.error('Error creating tracking link:', error);
+                showToast('Terjadi kesalahan saat membuat link', false);
+                loadingSection.classList.add('hidden');
+            }
+            
+            generateBtn.disabled = false;
+            loadingText.textContent = 'Membuat link tracking...';
+        });
+        
+        // Fungsi untuk menyalin link
+        copyBtn.addEventListener('click', () => {
+            generatedLink.select();
+            document.execCommand('copy');
+            showToast('Link berhasil disalin!');
+        });
+        
+        // Navigasi antar halaman
+        navHome.addEventListener('click', (e) => {
+            e.preventDefault();
+            homePage.classList.remove('hidden');
+            dashboardPage.classList.add('hidden');
+        });
+        
+        navDashboard.addEventListener('click', (e) => {
+            e.preventDefault();
+            homePage.classList.add('hidden');
+            dashboardPage.classList.remove('hidden');
+            loadDashboardData();
+        });
+        
+        // Fungsi untuk memuat data dashboard
+        function loadDashboardData() {
+            // Load statistics
+            database.ref('links').once('value').then(snapshot => {
+                const links = snapshot.val() || {};
+                totalLinks.textContent = Object.keys(links).length;
+                
+                let totalClicksCount = 0;
+                Object.values(links).forEach(link => {
+                    totalClicksCount += link.clicks || 0;
+                });
+                
+                totalClicks.textContent = totalClicksCount;
+            });
+            
+            // Load tracking data and map
+            database.ref('tracking').on('value', snapshot => {
+                const trackingData = snapshot.val() || {};
+                const locations = new Set();
+                
+                // Clear previous markers
+                markers.forEach(marker => map.removeLayer(marker));
+                markers = [];
+                
+                // Clear table
+                trackingTableBody.innerHTML = '';
+                
+                // Process tracking data
+                Object.entries(trackingData).forEach(([id, data]) => {
+                    if (data.lat && data.lon) {
+                        locations.add(`${data.lat},${data.lon}`);
+                    }
+                    
+                    // Add to table
+                    const row = document.createElement('tr');
+                    row.className = 'border-b border-gray-100 hover:bg-gray-50';
+                    
+                    // Tentukan jenis berdasarkan path
+                    let linkType = 'Internal';
+                    if (id.includes('redirect_')) linkType = 'External';
+                    if (id.includes('html_')) linkType = 'HTML';
+                    
+                    row.innerHTML = `
+                        <td class="py-3 px-4">${new Date(data.timestamp).toLocaleString('id-ID')}</td>
+                        <td class="py-3 px-4">${data.ip}</td>
+                        <td class="py-3 px-4">${data.city}, ${data.country}</td>
+                        <td class="py-3 px-4">${data.isp}</td>
+                        <td class="py-3 px-4">${data.device}</td>
+                        <td class="py-3 px-4">${linkType}</td>
+                    `;
+                    trackingTableBody.appendChild(row);
+                    
+                    // Add marker to map
+                    if (data.lat && data.lon) {
+                        const marker = L.marker([data.lat, data.lon]).addTo(map);
+                        marker.bindPopup(`
+                            <strong>${data.city}, ${data.country}</strong><br>
+                            IP: ${data.ip}<br>
+                            ISP: ${data.isp}<br>
+                            Waktu: ${new Date(data.timestamp).toLocaleString('id-ID')}<br>
+                            Jenis: ${linkType}
+                        `);
+                        markers.push(marker);
+                    }
+                });
+                
+                uniqueLocations.textContent = locations.size;
+                
+                // Adjust map view if we have markers
+                if (markers.length > 0) {
+                    const group = new L.featureGroup(markers);
+                    map.fitBounds(group.getBounds().pad(0.1));
+                }
+            });
+        }
+        
+        // Inisialisasi peta saat dashboard dimuat
+        function initMap() {
+            map = L.map('map').setView([0, 0], 2);
+            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                attribution: '&copy; OpenStreetMap contributors'
+            }).addTo(map);
+        }
+        
+        // Periksa apakah halaman saat ini adalah halaman track
+        if (window.location.pathname.startsWith('/track/')) {
+            const trackId = window.location.pathname.split('/')[2];
+            trackLocation(trackId, 'internal');
+        }
+        else if (window.location.pathname.startsWith('/redirect/')) {
+            const trackId = window.location.pathname.split('/')[2];
+            trackAndRedirect(trackId);
+        }
+        else if (window.location.pathname.startsWith('/html/')) {
+            const trackId = window.location.pathname.split('/')[2];
+            serveHtmlFile(trackId);
+        }
+        
+        // Fungsi untuk melacak lokasi dan redirect
+        async function trackAndRedirect(trackId) {
+            try {
+                // Ambil data URL tujuan dari Firebase
+                const snapshot = await database.ref(`links/${trackId}`).once('value');
+                
+                if (!snapshot.exists()) {
+                    window.location.href = '/404.html';
+                    return;
+                }
+                
+                const linkData = snapshot.val();
+                
+                if (linkData.type !== 'external') {
+                    window.location.href = '/404.html';
+                    return;
+                }
+                
+                // Lacak lokasi
+                await trackLocation(`redirect_${trackId}`, 'external');
+                
+                // Redirect ke URL tujuan
+                window.location.href = linkData.targetUrl;
+                
+            } catch (error) {
+                console.error('Error in trackAndRedirect:', error);
+                window.location.href = '/404.html';
+            }
+        }
+        
+        // Fungsi untuk melayani file HTML
+        async function serveHtmlFile(trackId) {
+            try {
+                // Lacak lokasi
+                await trackLocation(`html_${trackId}`, 'html');
+                
+                // Ambil data file dari Firebase
+                const snapshot = await database.ref(`links/${trackId}`).once('value');
+                
+                if (!snapshot.exists()) {
+                    window.location.href = '/404.html';
+                    return;
+                }
+                
+                const linkData = snapshot.val();
+                
+                if (linkData.type !== 'html') {
+                    window.location.href = '/404.html';
+                    return;
+                }
+                
+                // Redirect ke file HTML yang disimpan
+                window.location.href = linkData.fileUrl;
+                
+            } catch (error) {
+                console.error('Error in serveHtmlFile:', error);
+                window.location.href = '/404.html';
+            }
+        }
+        
+        // Fungsi untuk melacak lokasi
+        async function trackLocation(trackId, type) {
+            try {
+                // Ambil data IP dan lokasi
+                const response = await fetch('https://api.ipapi.com/api/check?access_key=dc91db8c20aff4a1a7a201db5a01c462');
+                const data = await response.json();
+                
+                // Simpan data ke Firebase
+                const trackingData = {
+                    ip: data.ip,
+                    city: data.city,
+                    country: data.country_name,
+                    lat: data.latitude,
+                    lon: data.longitude,
+                    isp: data.connection ? data.connection.isp : 'Unknown',
+                    device: navigator.userAgent,
+                    type: type,
+                    timestamp: new Date().toISOString()
+                };
+                
+                // Simpan data tracking
+                await database.ref(`tracking/${trackId}`).set(trackingData);
+                
+                // Update jumlah klik
+                const originalId = trackId.replace(/^(redirect_|html_)/, '');
+                await database.ref(`links/${originalId}/clicks`).transaction(clicks => (clicks || 0) + 1);
+                
+            } catch (error) {
+                console.error('Error tracking location:', error);
+                // Tetap simpan data meski gagal mendapatkan lokasi
+                const trackingData = {
+                    ip: 'Unknown',
+                    city: 'Unknown',
+                    country: 'Unknown',
+                    lat: null,
+                    lon: null,
+                    isp: 'Unknown',
+                    device: navigator.userAgent,
+                    type: type,
+                    timestamp: new Date().toISOString()
+                };
+                
+                await database.ref(`tracking/${trackId}`).set(trackingData);
+                
+                const originalId = trackId.replace(/^(redirect_|html_)/, '');
+                await database.ref(`links/${originalId}/clicks`).transaction(clicks => (clicks || 0) + 1);
+            }
+        }
+        
+        // Inisialisasi aplikasi
+        window.addEventListener('load', () => {
+            initMap();
+            
+            // Sembunyikan dashboard secara default
+            dashboardPage.classList.add('hidden');
+        });
+    </script>
+</body>
+</html>
